@@ -30,6 +30,7 @@ public class JadxAIMCP implements JadxPlugin {
     public static final String PLUGIN_ID = "jadx-ai-mcp";
     private static final Logger logger = LoggerFactory.getLogger(JadxAIMCP.class);
     private static final String PREF_KEY_PORT = "jadx_ai_mcp_port";
+    private static final String PREF_KEY_REMOTE_ACCESS = "jadx_ai_mcp_remote_access";
     private static final int DEFAULT_PORT = 8650;
 
     // Keep track of the active plugin instance to handle multiple instantiations
@@ -38,6 +39,7 @@ public class JadxAIMCP implements JadxPlugin {
 
     // Config & State
     private int currentPort = DEFAULT_PORT;
+    private boolean remoteAccessEnabled;
     private Preferences prefs;
     private ScheduledExecutorService scheduler;
 
@@ -82,6 +84,7 @@ public class JadxAIMCP implements JadxPlugin {
             // 1. Initialize Config
             prefs = Preferences.userNodeForPackage(JadxAIMCP.class);
             currentPort = prefs.getInt(PREF_KEY_PORT, DEFAULT_PORT);
+            remoteAccessEnabled = prefs.getBoolean(PREF_KEY_REMOTE_ACCESS, false);
 
             // 2. Initialize UI
             this.pluginMenu = new PluginMenu(mainWindow, this);
@@ -172,7 +175,7 @@ public class JadxAIMCP implements JadxPlugin {
         try {
             if (pluginServer != null)
                 pluginServer.stop();
-            pluginServer = new PluginServer(mainWindow, currentPort);
+            pluginServer = new PluginServer(mainWindow, currentPort, remoteAccessEnabled);
             pluginServer.start();
         } catch (Exception e) {
             logger.error("JADX-AI-MCP Plugin: Failed to start server: " + e.getMessage());
@@ -273,6 +276,26 @@ public class JadxAIMCP implements JadxPlugin {
      */
     public int getCurrentPort() {
         return currentPort;
+    }
+
+    public boolean isRemoteAccessEnabled() {
+        return remoteAccessEnabled;
+    }
+
+    public void setRemoteAccessEnabled(boolean enabled) {
+        remoteAccessEnabled = enabled;
+        prefs.putBoolean(PREF_KEY_REMOTE_ACCESS, enabled);
+    }
+
+    public String getBindAddress() {
+        if (pluginServer != null && pluginServer.isRunning()) {
+            return pluginServer.getBindHost();
+        }
+        return remoteAccessEnabled ? "0.0.0.0" : "127.0.0.1";
+    }
+
+    public boolean isBindAddressVerified() {
+        return pluginServer != null && pluginServer.isBindAddressVerified();
     }
 
     /**

@@ -576,10 +576,11 @@ uv run jadx_mcp_server.py --http --host 0.0.0.0 --port 9999 --jadx-host 192.168.
 
 <img width="800" height="335" alt="image" src="https://github.com/user-attachments/assets/6243adc5-5be4-4e2d-aa16-bdaf78a28e36" />
 
-1. Configure Port: Configure the port on which the JADX AI MCP Plugin will listen on.
-2. Default Port: Revert back the changes and listen on default port.
-3. Restart Server: Force restart the JADX AI MCP Plugin server.
-4. Server Status: Check the status of JADX AI MCP Plugin server.
+1. Allow Remote Access (Unauthenticated): Disabled by default. Enabling it requires confirmation and exposes the plugin over plain HTTP on all interfaces.
+2. Configure Port: Configure the port on which the JADX AI MCP Plugin will listen on.
+3. Default Port: Revert back the changes and listen on default port.
+4. Restart Server: Force restart the JADX AI MCP Plugin server.
+5. Server Status: Check the status of JADX AI MCP Plugin server.
 
 To connect with JADX AI MCP Plugin running on custom port, the `--jadx-port` option will be used as shown in following:
 ```
