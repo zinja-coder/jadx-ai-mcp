@@ -13,10 +13,12 @@ Key responsibilities:
 - Initializes menu integration
 - Starts plugin HTTP server with delayed startup logic
 - Persists plugin port with Java Preferences
+- Persists the opt-in remote-access setting with Java Preferences
 
 Notable defaults:
 
 - Default plugin port: `8650`
+- Default plugin bind address: `127.0.0.1` (loopback only; remote access is opt-in)
 
 ## HTTP Server
 

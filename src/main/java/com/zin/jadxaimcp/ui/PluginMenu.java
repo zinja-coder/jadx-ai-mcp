@@ -53,6 +53,18 @@ public class PluginMenu {
                 JMenuItem portItem = new JMenuItem("Configure Port...");
                 portItem.addActionListener(e -> showPortConfigDialog());
 
+                JCheckBoxMenuItem remoteAccessItem = new JCheckBoxMenuItem(
+                        "Allow Remote Access (Unauthenticated)", plugin.isRemoteAccessEnabled());
+                remoteAccessItem.addActionListener(e -> {
+                    boolean enabled = remoteAccessItem.isSelected();
+                    if (enabled && !confirmRemoteAccess()) {
+                        remoteAccessItem.setSelected(false);
+                        return;
+                    }
+                    plugin.setRemoteAccessEnabled(enabled);
+                    plugin.restartServer();
+                });
+
                 // 2. Default Port
                 JMenuItem defaultPortItem = new JMenuItem("Default Port");
                 defaultPortItem.addActionListener(e -> {
@@ -69,6 +81,7 @@ public class PluginMenu {
                 statusItem.addActionListener(e -> showServerStatus());
 
                 mcpMenu.add(portItem);
+                mcpMenu.add(remoteAccessItem);
                 mcpMenu.add(defaultPortItem);
                 mcpMenu.addSeparator();
                 mcpMenu.add(restartItem);
@@ -194,9 +207,29 @@ public class PluginMenu {
         boolean running = plugin.isServerRunning();
         String status = running ? "Running" : "Stopped";
         String url = running ? "http://127.0.0.1:" + plugin.getCurrentPort() + "/" : "N/A";
+        String bindAddress = plugin.getBindAddress();
+        String displayAddress = bindAddress.indexOf(':') >= 0 ? "[" + bindAddress + "]" : bindAddress;
+        String access = bindAddress.equals("127.0.0.1")
+                ? "(local access only)"
+                : "(all interfaces; unauthenticated HTTP)";
+        String bindLabel = running && plugin.isBindAddressVerified()
+                ? "Listening on: "
+                : running ? "Configured bind (actual address unavailable): " : "Configured bind: ";
 
         JOptionPane.showMessageDialog(mainWindow,
-                "Status " + status + "\nPort: " + plugin.getCurrentPort() + "\nURL: " + url,
-                "MCP Server Status", JOptionPane.INFORMATION_MESSAGE);
+                "Status: " + status + "\n" + bindLabel + displayAddress + " " + access + "\nPort: " + plugin.getCurrentPort()
+                        + "\nLocal URL: " + url,
+                "JADX AI MCP Server Status", JOptionPane.INFORMATION_MESSAGE);
+    }
+
+    private boolean confirmRemoteAccess() {
+        Object[] options = { "Enable Remote Access", "Cancel" };
+        int choice = JOptionPane.showOptionDialog(mainWindow,
+                "<html>This exposes the open JADX workspace and its API over unauthenticated plain HTTP<br>"
+                        + "to every network interface. Hosts that can reach this machine may read or modify<br>"
+                        + "the workspace. Enable only on a trusted, isolated network. Continue?</html>",
+                "Enable Remote Access?", JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE,
+                null, options, options[1]);
+        return choice == 0;
     }
 }
