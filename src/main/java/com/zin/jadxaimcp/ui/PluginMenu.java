@@ -7,15 +7,32 @@ import org.slf4j.LoggerFactory;
 
 import javax.swing.*;
 import java.awt.*;
+import java.util.function.Supplier;
 
 public class PluginMenu {
     private static final Logger logger = LoggerFactory.getLogger(PluginMenu.class);
-    private MainWindow mainWindow;
+    private final MainWindow mainWindow;
+    private final Supplier<JMenu> nativePluginsMenuSupplier;
+    private final Supplier<JMenuBar> menuBarSupplier;
     private final JadxAIMCP plugin;
     private JMenu mcpMenu;
+    private JMenu parentPluginsMenu;
+    private boolean createdFallbackPluginsMenu;
 
     public PluginMenu(MainWindow mainWindow, JadxAIMCP plugin) {
+        this(mainWindow,
+                () -> mainWindow != null ? mainWindow.getPluginsMenu() : null,
+                () -> mainWindow != null ? mainWindow.getJMenuBar() : null,
+                plugin);
+    }
+
+    PluginMenu(MainWindow mainWindow,
+               Supplier<JMenu> nativePluginsMenuSupplier,
+               Supplier<JMenuBar> menuBarSupplier,
+               JadxAIMCP plugin) {
         this.mainWindow = mainWindow;
+        this.nativePluginsMenuSupplier = nativePluginsMenuSupplier;
+        this.menuBarSupplier = menuBarSupplier;
         this.plugin = plugin;
     }
 
@@ -25,29 +42,36 @@ public class PluginMenu {
      *         This method creates and adds plugin UI menu items to the JADX menu
      *         bar.
      *         1. It runs on the Swing EDT thread using SwingUtilities.invokeLater()
-     *         2. It retrieves the main window's menu bar
-     *         3. It finds or creates a "Plugins" menu in the menu bar
-     *         4. It creates a "JADX AI MCP Server" submenu with the following
+     *         2. It retrieves JADX's native Plugins menu via
+     *         {@link MainWindow#getPluginsMenu()} (falling back to menu bar
+     *         lookup/creation if unavailable)
+     *         3. It creates a "JADX AI MCP Server" submenu with the following
      *         items:
      *         - Configure Port: Opens dialog to change server port
+     *         - Allow Remote Access (Unauthenticated): Toggles remote bind
      *         - Default Port: Resets to default port (8650) and restarts server
      *         - Restart Server: Manually restarts the MCP server
      *         - Server Status: Shows current server status and connection details
-     *         5. It adds the submenu to the plugins menu
+     *         4. It adds the submenu to the plugins menu and retains a reference
+     *         to the parent menu for clean removal
      * 
      *         All UI operations are performed on the EDT to ensure thread safety.
      */
     public void addMenuItems() {
         SwingUtilities.invokeLater(() -> {
             try {
-                JMenuBar menuBar = mainWindow.getJMenuBar();
-                if (menuBar == null) {
+                if (mcpMenu != null) {
+                    removeMenuItemsOnEdt();
+                }
+
+                JMenuBar menuBar = menuBarSupplier.get();
+                JMenu nativePluginsMenu = nativePluginsMenuSupplier.get();
+                if (nativePluginsMenu == null && menuBar == null) {
                     logger.warn("JADX-AI-MCP Plugin: Menu bar not found");
                     return;
                 }
 
-                JMenu pluginsMenu = findOrCreatePluginsMenu(menuBar);
-                mcpMenu = new JMenu("JADX AI MCP Server");
+                JMenu newMcpMenu = new JMenu("JADX AI MCP Server");
 
                 // 1. Configure Port
                 JMenuItem portItem = new JMenuItem("Configure Port...");
@@ -80,69 +104,102 @@ public class PluginMenu {
                 JMenuItem statusItem = new JMenuItem("Server Status");
                 statusItem.addActionListener(e -> showServerStatus());
 
-                mcpMenu.add(portItem);
-                mcpMenu.add(remoteAccessItem);
-                mcpMenu.add(defaultPortItem);
-                mcpMenu.addSeparator();
-                mcpMenu.add(restartItem);
-                mcpMenu.add(statusItem);
-                pluginsMenu.add(mcpMenu);
+                newMcpMenu.add(portItem);
+                newMcpMenu.add(remoteAccessItem);
+                newMcpMenu.add(defaultPortItem);
+                newMcpMenu.addSeparator();
+                newMcpMenu.add(restartItem);
+                newMcpMenu.add(statusItem);
+
+                JMenu pluginsMenu = resolvePluginsMenu(nativePluginsMenu, menuBar);
+                pluginsMenu.add(newMcpMenu);
+                mcpMenu = newMcpMenu;
+                parentPluginsMenu = pluginsMenu;
+                pluginsMenu.revalidate();
+                pluginsMenu.repaint();
+                if (menuBar != null) {
+                    menuBar.revalidate();
+                    menuBar.repaint();
+                }
 
                 logger.debug("JADX-AI-MCP Plugin: Menu items added");
             } catch (Exception e) {
-
+                logger.error("JADX-AI-MCP Plugin Error: Failed to add menu items", e);
             }
         });
     }
 
     public void removeMenuItems() {
-        if (mcpMenu != null && mainWindow != null) {
-            SwingUtilities.invokeLater(() -> {
-                try {
-                    JMenuBar menuBar = mainWindow.getJMenuBar();
-                    if (menuBar != null) {
-                        JMenu pluginsMenu = findOrCreatePluginsMenu(menuBar);
-                        pluginsMenu.remove(mcpMenu);
-                        menuBar.repaint();
-                        logger.debug("JADX-AI-MCP Plugin: Menu items removed");
-                    }
-                } catch (Exception e) {
-                    logger.error("JADX-AI-MCP Plugin Error: Failed to remove menu items", e);
-                }
-            });
+        SwingUtilities.invokeLater(this::removeMenuItemsOnEdt);
+    }
+
+    private void removeMenuItemsOnEdt() {
+        if (mcpMenu == null) {
+            return;
         }
+        try {
+            JMenuBar menuBar = menuBarSupplier.get();
+            if (parentPluginsMenu != null) {
+                parentPluginsMenu.remove(mcpMenu);
+                parentPluginsMenu.revalidate();
+                parentPluginsMenu.repaint();
+
+                if (createdFallbackPluginsMenu && menuBar != null
+                        && parentPluginsMenu.getMenuComponentCount() == 0) {
+                    menuBar.remove(parentPluginsMenu);
+                    menuBar.revalidate();
+                }
+            }
+            if (menuBar != null) {
+                menuBar.repaint();
+            }
+            mcpMenu = null;
+            parentPluginsMenu = null;
+            createdFallbackPluginsMenu = false;
+            logger.debug("JADX-AI-MCP Plugin: Menu items removed");
+        } catch (Exception e) {
+            logger.error("JADX-AI-MCP Plugin Error: Failed to remove menu items", e);
+        }
+    }
+
+    private JMenu resolvePluginsMenu(JMenu nativePluginsMenu, JMenuBar menuBar) {
+        if (nativePluginsMenu != null) {
+            createdFallbackPluginsMenu = false;
+            return nativePluginsMenu;
+        }
+        return findOrCreatePluginsMenu(menuBar);
     }
 
     /**
      * @param menuBar The main window's menu bar
      * @return JMenu The existing or newly created Plugins menu
      * 
-     *         This method locates or creates the "Plugins" menu in the JADX menu
-     *         bar.
-     *         1. It searches through existing menus for one named "Plugins" or
+     *         Fallback used only when {@link MainWindow#getPluginsMenu()} is
+     *         unavailable:
+     *         1. Searches through existing menus for one named "Plugins" or
      *         "Plugin"
-     *         2. If found, it returns the existing menu
-     *         3. If not found, it creates a new "Plugins" menu
-     *         4. It attempts to insert the new menu before the "Help" menu if it
+     *         2. If found, returns the existing menu
+     *         3. If not found, creates a new "Plugins" menu
+     *         4. Attempts to insert the new menu before the "Help" menu if it
      *         exists
-     *         5. Otherwise, it appends the menu to the end of the menu bar
-     * 
-     *         This ensures consistent menu organization across different JADX
-     *         versions.
+     *         5. Otherwise, appends the menu to the end of the menu bar
      */
     private JMenu findOrCreatePluginsMenu(JMenuBar menuBar) {
         // Look for existing "Plugins" menu
         for (int i = 0; i < menuBar.getMenuCount(); i++) {
             JMenu menu = menuBar.getMenu(i);
             if (menu != null && ("Plugins".equals(menu.getText()) || "Plugin".equals(menu.getText()))) {
+                createdFallbackPluginsMenu = false;
                 return menu;
             }
         }
 
         // Create new if not found, inserting before "Help" if possible
         JMenu pluginsMenu = new JMenu("Plugins");
+        createdFallbackPluginsMenu = true;
         for (int i = 0; i < menuBar.getMenuCount(); i++) {
-            if ("Help".equals(menuBar.getMenu(i).getText())) {
+            JMenu menu = menuBar.getMenu(i);
+            if (menu != null && "Help".equals(menu.getText())) {
                 menuBar.add(pluginsMenu, i);
                 return pluginsMenu;
             }
